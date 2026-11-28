@@ -1,5 +1,6 @@
 #include "Application.hpp"
 #include <filesystem>
+#include <system_error>
 #include "utils/Forwarder.hpp"
 #include "utils/Lang.hpp"
 #include "ui/screen/Settings.hpp"
@@ -485,9 +486,10 @@ namespace Screen {
 
         // EXPORT
         lb = new Aether::ListButton("settings.importExport.export"_lang, [this]() {
+            this->progressValue = 0;
+            this->job = Job::Export;
             this->showExportOverlay();
             this->app->exportToJSON(this->progressValue);
-            this->job = Job::Export;
         });
         lb->setLineColour(this->app->theme()->mutedLine());
         lb->setTextColour(this->app->theme()->text());
@@ -500,14 +502,16 @@ namespace Screen {
 
         // IMPORT
         lb = new Aether::ListButton("settings.importExport.import"_lang, [this]() {
-            if (!std::filesystem::exists("/switch/NX-Activity-Log/import.json")) {
+            std::error_code ec;
+            if (!std::filesystem::exists("/switch/NX-Activity-Log/import.json", ec)) {
                 this->setupGenericMessageOverlay("settings.importExport.noImportFile"_lang);
                 return;
             }
 
+            this->progressValue = 0;
+            this->job = Job::Import;
             this->showImportOverlay();
             this->app->importFromJSON(this->progressValue);
-            this->job = Job::Import;
         });
         lb->setLineColour(this->app->theme()->mutedLine());
         lb->setTextColour(this->app->theme()->text());

@@ -449,7 +449,7 @@ namespace NX {
         for (size_t i = 0; i < sessions.size(); i++) {
             for (size_t j = sessions[i].index; j < sessions[i].index + sessions[i].num; j++) {
                 // Ignore repeated OutFocus events
-                if (this->events[j]->eventType == Applet_OutFocus && this->events[j-1]->eventType == Applet_OutFocus) {
+                if (j > 0 && this->events[j]->eventType == Applet_OutFocus && this->events[j-1]->eventType == Applet_OutFocus) {
                     continue;
                 }
                 events.emplace_back(*this->events[j]);
@@ -527,10 +527,11 @@ namespace NX {
     }
 
     PlayStatistics * PlayData::getStatisticsForUser(TitleID titleID, AccountUid userID) {
-        PdmPlayStatistics tmp;
-        pdmqryQueryPlayStatisticsByApplicationIdAndUserAccountId(titleID, userID, false, &tmp);
-        PlayStatistics * stats = new PlayStatistics;
-        if (tmp.first_timestamp_user != 0 && tmp.last_timestamp_user != 0) {
+        PdmPlayStatistics tmp{};
+        Result rc = pdmqryQueryPlayStatisticsByApplicationIdAndUserAccountId(titleID, userID, false, &tmp);
+        PlayStatistics * stats = new PlayStatistics{};
+        stats->titleID = titleID;
+        if (R_SUCCEEDED(rc) && tmp.first_timestamp_user != 0 && tmp.last_timestamp_user != 0) {
             stats->firstPlayed = tmp.first_timestamp_user;
             stats->lastPlayed = tmp.last_timestamp_user;
         } else {
@@ -541,8 +542,10 @@ namespace NX {
             }
         }
 
-        stats->playtime = tmp.playtime / 1000 / 1000 / 1000; //the unit of playtime in PdmPlayStatistics is ns
-        stats->launches = tmp.total_launches;
+        if (R_SUCCEEDED(rc)) {
+            stats->playtime = tmp.playtime / 1000 / 1000 / 1000; //the unit of playtime in PdmPlayStatistics is ns
+            stats->launches = tmp.total_launches;
+        }
         return stats;
     }
 
