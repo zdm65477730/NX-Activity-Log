@@ -89,6 +89,13 @@ namespace NX {
             // Vector of titles in imported data
             std::vector<std::pair<u64, std::string>> importTitles;
 
+            // TitleIDs of every applet that appears in the global play event log,
+            // regardless of whether any account event was recorded for it.
+            // Used to surface titles launched without a user selection (emulators,
+            // homebrew forwarders, some ports) which never show up in the per-account
+            // title list.
+            std::vector<TitleID> playedIDs;
+
             // Timestamp indicating when summaries were imported
             // Used to "merge" with system stats
             uint64_t importTimestamp;
@@ -142,6 +149,9 @@ namespace NX {
             // Returns vector containing PlayEvents between the given times
             // Start time, end time, titleID, userID
             std::vector<PlayEvent> getPlayEvents(u64, u64, TitleID, AccountUid);
+
+            // Returns TitleIDs of every applet present in the global play event log
+            std::vector<TitleID> getPlayedTitleIDs();
 
             // Returns all play sessions for the given title ID and user ID
             std::vector<PlaySession> getPlaySessionsForUser(TitleID, AccountUid);

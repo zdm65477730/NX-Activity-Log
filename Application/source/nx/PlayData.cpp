@@ -18,63 +18,67 @@ namespace NX {
             if (this->events[a]->eventType == Applet_Launch) {
                 // Find end of session (or start of next session if switch crashed before exit)
                 size_t s = a;
+                // End of this launch: the next Applet_Exit, or the next Applet_Launch
+                // (the latter means the previous launch crashed before logging an exit).
+                size_t e = a + 1;
+                while (e < this->events.size() && this->events[e]->eventType != Applet_Exit && this->events[e]->eventType != Applet_Launch) {
+                    e++;
+                }
+                const bool hasExit = (e < this->events.size() && this->events[e]->eventType == Applet_Exit);
+                // Last event belonging to this session (inclusive)
+                const size_t last = hasExit ? e : (e == s + 1 ? s : e - 1);
                 bool time_c = false;
                 bool titleID_c = false;
                 if (titleID == 0 || this->events[a]->titleID == titleID) {
                     titleID_c = true;
                 }
                 bool userID_c = false;
+                // True once any account event (for any user) is seen inside the session
+                bool accountBound = false;
 
-                a++;
-                bool end = false;
-                while (a < this->events.size() && !end) {
+                for (size_t k = s + 1; k <= last; k++) {
+                    PlayEvent * ev = this->events[k];
+
                     // Check if every event is in the required range
-                    if (this->events[a]->clockTimestamp >= start_ts && this->events[a]->clockTimestamp <= end_ts) {
+                    if (ev->clockTimestamp >= start_ts && ev->clockTimestamp <= end_ts) {
                         time_c = true;
                     }
                     // Also check if there is an event prior to event and after
-                    if (a > s) {
-                        if (this->events[a]->clockTimestamp > end_ts && this->events[a-1]->clockTimestamp < start_ts) {
+                    if (k > s) {
+                        if (ev->clockTimestamp > end_ts && this->events[k-1]->clockTimestamp < start_ts) {
                             time_c = true;
                         }
                     }
 
-                    switch (this->events[a]->eventType) {
-                        // Check userID whenever account event encountered
-                        case Account_Active:
-                        case Account_Inactive:
-                            if (this->events[a]->userID == userID) {
-                                userID_c = true;
-                            }
-                            break;
-
-                        // Exit indicates end of session
-                        case Applet_Exit:
-                            if (time_c && titleID_c && userID_c) {
-                                struct PD_Session st;
-                                st.index = s;
-                                st.num = a - s + 1;
-                                sessions.emplace_back(st);
-                            }
-                            end = true;
-                            break;
-
-                        // Encountering another launch also indicates end of session (due to crash)
-                        case Applet_Launch:
-                            if (time_c && titleID_c && userID_c) {
-                                struct PD_Session st;
-                                st.index = s;
-                                st.num = a - s;
-                                sessions.emplace_back(st);
-                            }
-                            end = true;
-                            a--;
-                            break;
-
-                        default:
-                            break;
+                    if (ev->eventType == Account_Active || ev->eventType == Account_Inactive) {
+                        accountBound = true;
+                        if (ev->userID == userID) {
+                            userID_c = true;
+                        }
                     }
-                    a++;
+                }
+
+                // A session belongs to the requested user when one of its account
+                // events carries that user's ID. Sessions that contain no account
+                // event at all (emulators, homebrew forwarders, ports and other
+                // titles launched without a user selection) are not attributable to
+                // any account, so they are accepted for every user instead of being
+                // dropped. Account-bound sessions of other users stay excluded.
+                const bool assigned = userID_c || !accountBound;
+                if (time_c && titleID_c && assigned) {
+                    struct PD_Session st;
+                    st.index = s;
+                    // With an Exit the session includes it; otherwise (crash before
+                    // exit, or end of log) it stops before the next launch.
+                    st.num = hasExit ? (e - s + 1) : (e - s);
+                    sessions.emplace_back(st);
+                }
+
+                if (hasExit) {
+                    a = e + 1;
+                } else {
+                    // Next Applet_Launch (or end of log) is handled by the outer loop
+                    a = e;
                 }
             } else {
                 a++;
@@ -228,6 +232,10 @@ namespace NX {
                         tmpID = (tmpID << 32) | pEvents[i].event_data.applet.program_id[1];
                         if (tmpID == 0) {
                             continue;
+                        }
+
+                        if (std::find(this->playedIDs.begin(), this->playedIDs.end(), tmpID) == this->playedIDs.end()) {
+                            this->playedIDs.push_back(tmpID);
                         }
 
                         event = new PlayEvent;
@@ -449,7 +457,7 @@ namespace NX {
         for (size_t i = 0; i < sessions.size(); i++) {
             for (size_t j = sessions[i].index; j < sessions[i].index + sessions[i].num; j++) {
                 // Ignore repeated OutFocus events
-                if (this->events[j]->eventType == Applet_OutFocus && this->events[j-1]->eventType == Applet_OutFocus) {
+                if (j > 0 && this->events[j]->eventType == Applet_OutFocus && this->events[j-1]->eventType == Applet_OutFocus) {
                     continue;
                 }
                 events.emplace_back(*this->events[j]);
@@ -457,6 +465,10 @@ namespace NX {
         }
 
         return events;
+    }
+
+    std::vector<TitleID> PlayData::getPlayedTitleIDs() {
+        return this->playedIDs;
     }
 
     std::vector<PlaySession> PlayData::getPlaySessionsForUser(TitleID titleID, AccountUid userID) {
@@ -527,22 +539,35 @@ namespace NX {
     }
 
     PlayStatistics * PlayData::getStatisticsForUser(TitleID titleID, AccountUid userID) {
-        PdmPlayStatistics tmp;
-        pdmqryQueryPlayStatisticsByApplicationIdAndUserAccountId(titleID, userID, false, &tmp);
-        PlayStatistics * stats = new PlayStatistics;
-        if (tmp.first_timestamp_user != 0 && tmp.last_timestamp_user != 0) {
+        PdmPlayStatistics tmp{};
+        Result rc = pdmqryQueryPlayStatisticsByApplicationIdAndUserAccountId(titleID, userID, false, &tmp);
+        PlayStatistics * stats = new PlayStatistics{};
+        stats->titleID = titleID;
+        if (R_SUCCEEDED(rc) && tmp.first_timestamp_user != 0 && tmp.last_timestamp_user != 0) {
             stats->firstPlayed = tmp.first_timestamp_user;
             stats->lastPlayed = tmp.last_timestamp_user;
         } else {
-            auto it = std::find_if(this->summaries.begin(), this->summaries.end(), [titleID](auto s){ return (s->titleID == titleID); });
-            if (it != this->summaries.end()) {
-                stats->firstPlayed = (*it)->firstPlayed;
-                stats->lastPlayed = (*it)->lastPlayed;
+            // No per-account statistics: fall back to the console-wide statistics
+            // (this is where sessions without a user selection are counted), then
+            // to the imported summaries.
+            PdmPlayStatistics global{};
+            Result rcGlobal = pdmqryQueryPlayStatisticsByApplicationId(titleID, false, &global);
+            if (R_SUCCEEDED(rcGlobal) && global.first_timestamp_user != 0 && global.last_timestamp_user != 0) {
+                stats->firstPlayed = global.first_timestamp_user;
+                stats->lastPlayed = global.last_timestamp_user;
+            } else {
+                auto it = std::find_if(this->summaries.begin(), this->summaries.end(), [titleID](auto s){ return (s->titleID == titleID); });
+                if (it != this->summaries.end()) {
+                    stats->firstPlayed = (*it)->firstPlayed;
+                    stats->lastPlayed = (*it)->lastPlayed;
+                }
             }
         }
 
-        stats->playtime = tmp.playtime / 1000 / 1000 / 1000; //the unit of playtime in PdmPlayStatistics is ns
-        stats->launches = tmp.total_launches;
+        if (R_SUCCEEDED(rc)) {
+            stats->playtime = tmp.playtime / 1000 / 1000 / 1000; //the unit of playtime in PdmPlayStatistics is ns
+            stats->launches = tmp.total_launches;
+        }
         return stats;
     }
 

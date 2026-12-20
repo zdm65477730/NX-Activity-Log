@@ -125,7 +125,9 @@ namespace Main {
         app->playdata_->initPlayEvents();
 
         // Populate titles vector
-        app->titles = Utils::NX::getTitleObjects(app->users);
+        // Also include installed titles that only exist in the global play event log
+        // (sessions without any account event, e.g. emulators/forwarders/ports).
+        app->titles = Utils::NX::getTitleObjects(app->users, app->playdata_->getPlayedTitleIDs());
         app->playdata_->setCurrentProgress(app->playdata_->getCurrentProgress() + 1);
         progress = (float)app->playdata_->getCurrentProgress() / max;
         app->scloadingScreen->setProgress(progress);

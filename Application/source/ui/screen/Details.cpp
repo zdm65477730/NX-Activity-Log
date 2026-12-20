@@ -483,7 +483,7 @@ namespace Screen {
                     break;
 
                 case NX::EventType::Applet_InFocus:
-                    if (events[i-1].eventType == NX::EventType::Account_Active || events[i-1].eventType == NX::EventType::Applet_Launch) {
+                    if (i > 0 && (events[i-1].eventType == NX::EventType::Account_Active || events[i-1].eventType == NX::EventType::Applet_Launch)) {
                         continue;
                     }
                     str += "details.break.appResumed"_lang;
@@ -491,7 +491,7 @@ namespace Screen {
                     break;
 
                 case NX::EventType::Applet_OutFocus:
-                    if (events[i+1].eventType == NX::EventType::Account_Inactive || events[i+1].eventType == NX::EventType::Applet_Exit) {
+                    if (i + 1 < events.size() && (events[i+1].eventType == NX::EventType::Account_Inactive || events[i+1].eventType == NX::EventType::Applet_Exit)) {
                         continue;
                     }
                     str += "details.break.appSuspended"_lang;

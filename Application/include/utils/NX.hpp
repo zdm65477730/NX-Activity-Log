@@ -26,6 +26,14 @@ namespace Utils::NX {
     // Returns vector containing ALL played titles
     std::vector<::NX::Title *> getTitleObjects(std::vector<::NX::User *>);
 
+    // Returns vector containing ALL played titles, also taking into account title IDs
+    // that only appear in the global play event log (no account event was ever recorded
+    // for them). Only installed applications from that list are added.
+    std::vector<::NX::Title *> getTitleObjects(std::vector<::NX::User *>, std::vector<TitleID>);
+
+    // Returns the application IDs currently known to the application manager (installed titles)
+    std::vector<TitleID> getInstalledTitleIDs();
+
     void startServices();
     void stopServices();
 };
