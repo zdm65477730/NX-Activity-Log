@@ -144,7 +144,34 @@ namespace Utils::NX {
         return users;
     }
 
+    std::vector<TitleID> getInstalledTitleIDs() {
+        std::vector<TitleID> installedIDs;
+        NsApplicationRecord *records = new NsApplicationRecord[MAX_TITLES];
+        s32 count = 0;
+        s32 out = 0;
+        while (true) {
+            memset(records, 0, MAX_TITLES * sizeof(NsApplicationRecord));
+            Result rc = nsListApplicationRecord(records, MAX_TITLES, count, &out);
+            // Break if at the end or no titles
+            if (R_FAILED(rc) || out == 0){
+                break;
+            }
+            for (s32 i = 0; i < out; i++) {
+                if ((records + i)->application_id != 0) {
+                    installedIDs.emplace_back((records + i)->application_id);
+                }
+            }
+            count += out;
+        }
+        delete[] records;
+        return installedIDs;
+    }
+
     std::vector<::NX::Title *> getTitleObjects(std::vector<::NX::User *> u) {
+        return getTitleObjects(u, {});
+    }
+
+    std::vector<::NX::Title *> getTitleObjects(std::vector<::NX::User *> u, std::vector<TitleID> extraPlayedIDs) {
         Result rc = 0;
         // Get ALL played titles for ALL users
         // (this doesn't include installed games that haven't been played)
@@ -184,25 +211,25 @@ namespace Utils::NX {
         }
 
         // Get IDs of all installed titles
-        std::vector<TitleID> installedIDs;
-        NsApplicationRecord *records = new NsApplicationRecord[MAX_TITLES];
-        s32 count = 0;
-        s32 out = 0;
-        while (true) {
-            memset(records, 0, MAX_TITLES * sizeof(NsApplicationRecord));
-            rc = nsListApplicationRecord(records, MAX_TITLES, count, &out);
-            // Break if at the end or no titles
-            if (R_FAILED(rc) || out == 0){
-                break;
+        std::vector<TitleID> installedIDs = getInstalledTitleIDs();
+
+        // Titles that were launched without a user selection (emulators, homebrew
+        // forwarders/ports, some apps) only exist in the global play event log and
+        // never in the per-account list above. Add the installed ones so they can
+        // be shown as well; system applets (album, hbmenu, ...) are not in the
+        // application record list and stay excluded.
+        for (auto id : extraPlayedIDs) {
+            if (id == 0) {
+                continue;
             }
-            for (s32 i = 0; i < out; i++) {
-                if ((records + i)->application_id != 0) {
-                    installedIDs.emplace_back((records + i)->application_id);
-                }
+            if (std::find(installedIDs.begin(), installedIDs.end(), id) == installedIDs.end()) {
+                continue;
             }
-            count += out;
+            if (std::find(playedIDs.begin(), playedIDs.end(), id) != playedIDs.end()) {
+                continue;
+            }
+            playedIDs.emplace_back(id);
         }
-        delete[] records;
 
         // Create Title objects from IDs
         std::vector<::NX::Title *> titles;
